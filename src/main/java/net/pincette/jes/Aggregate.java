@@ -7,7 +7,6 @@ import static java.time.Instant.now;
 import static java.util.Arrays.stream;
 import static java.util.Optional.ofNullable;
 import static java.util.concurrent.CompletableFuture.completedFuture;
-import static java.util.logging.Level.SEVERE;
 import static java.util.stream.Stream.concat;
 import static javax.json.JsonValue.NULL;
 import static net.pincette.jes.Command.hasError;
@@ -70,7 +69,6 @@ import static net.pincette.util.Pair.pair;
 import static net.pincette.util.Util.getStackTrace;
 import static net.pincette.util.Util.must;
 import static net.pincette.util.Util.tryToGet;
-import static net.pincette.util.Util.tryToGetForever;
 import static org.reactivestreams.FlowAdapters.toFlowPublisher;
 
 import com.mongodb.ClientSessionOptions;
@@ -104,7 +102,6 @@ import javax.json.JsonNumber;
 import javax.json.JsonObject;
 import javax.json.JsonObjectBuilder;
 import javax.json.JsonValue;
-import net.pincette.function.SupplierWithException;
 import net.pincette.json.JsonUtil;
 import net.pincette.rs.Fanout;
 import net.pincette.rs.Merge;
@@ -223,7 +220,6 @@ import org.bson.conversions.Bson;
  */
 public class Aggregate<T, U> {
   private static final String AGGREGATE_TOPIC = "aggregate";
-  private static final Duration BACK_OFF = ofSeconds(5);
   private static final String COMMAND_TOPIC = "command";
   private static final String CONSUME = "consume";
   private static final Duration DUPLICATE_WINDOW = ofSeconds(5);
@@ -674,11 +670,8 @@ public class Aggregate<T, U> {
       final ClientSession session) {
     return mapAsyncSequential(
         m ->
-            getForever(
-                () ->
-                    getCurrentState(m.value, session)
-                        .thenApply(
-                            state -> m.withValue(createSource(keepId(m.value, state), state)))));
+            getCurrentState(m.value, session)
+                .thenApply(state -> m.withValue(createSource(keepId(m.value, state), state))));
   }
 
   private CompletionStage<Boolean> deleteMongoAggregate(
@@ -736,10 +729,6 @@ public class Aggregate<T, U> {
     return getMongoCurrentState(command, session).thenApply(state -> makeManaged(command, state));
   }
 
-  private <R> CompletionStage<R> getForever(final SupplierWithException<CompletionStage<R>> get) {
-    return tryToGetForever(get, BACK_OFF, this::logException);
-  }
-
   private CompletionStage<JsonObject> getMongoCurrentState(
       final JsonObject command, final ClientSession session) {
     return findOne(aggregateCollection, session, mongoStateCriterion(command))
@@ -760,12 +749,6 @@ public class Aggregate<T, U> {
     return uniqueFunction != null
         ? createObjectBuilder(command).add(ID, currentState.getString(ID)).build()
         : command;
-  }
-
-  private void logException(final Throwable e) {
-    if (logger != null) {
-      logger.log(SEVERE, e, () -> type() + ": " + e.getMessage());
-    }
   }
 
   private String mongoAggregateCollection() {
@@ -917,7 +900,7 @@ public class Aggregate<T, U> {
     return commit(
         list ->
             !hasError(list.getFirst().value) // Everything is serialised.
-                ? getForever(() -> save(list.getFirst().value, session).thenApply(json -> true))
+                ? save(list.getFirst().value, session).thenApply(json -> true)
                 : completedFuture(true));
   }
 
