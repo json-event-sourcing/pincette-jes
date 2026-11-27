@@ -6,7 +6,7 @@
 
   <groupId>net.pincette</groupId>
   <artifactId>pincette-jes</artifactId>
-  <version>4.1.8</version>
+  <version>4.1.9</version>
   <packaging>jar</packaging>
   <name>pincette-jes</name>
   <description>JSON Event Sourcing With Kafka and MongoDB</description>
@@ -63,7 +63,7 @@
     <dependency>
       <groupId>net.pincette</groupId>
       <artifactId>pincette-mongo</artifactId>
-      <version>4.3.15</version>
+      <version>4.3.16</version>
     </dependency>
     <dependency>
       <groupId>net.pincette</groupId>
