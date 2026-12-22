@@ -287,14 +287,12 @@ public class Aggregate<T, U> {
   private static Processor<Message<String, JsonObject>, Message<String, JsonObject>> aggregates() {
     return box(
         filter((Message<String, JsonObject> m) -> isEvent(m.value) && m.value.containsKey(AFTER)),
-        map(
-            m ->
-                m.withValue(
-                    create(() -> createObjectBuilder(m.value.getJsonObject(AFTER)))
-                        .updateIf(
-                            () -> ofNullable(m.value.getJsonObject(JWT)), (b, v) -> b.add(JWT, v))
-                        .build()
-                        .build())));
+        map(m ->
+            m.withValue(
+                create(() -> createObjectBuilder(m.value.getJsonObject(AFTER)))
+                    .updateIf(() -> ofNullable(m.value.getJsonObject(JWT)), (b, v) -> b.add(JWT, v))
+                    .build()
+                    .build())));
   }
 
   private static Optional<JsonObject> beforeWithoutTechnical(final JsonObject event) {
@@ -352,18 +350,17 @@ public class Aggregate<T, U> {
     final long now = now().toEpochMilli();
     final int seq = oldState.getInt(SEQ, -1) + 1;
 
-    return create(
-            () ->
-                createObjectBuilder()
-                    .add(CORR, corr)
-                    .add(ID, newState.getString(ID).toLowerCase())
-                    .add(TYPE, newState.getString(TYPE))
-                    .add(SEQ, seq)
-                    .add(COMMAND, command.getString(COMMAND))
-                    .add(TIMESTAMP, now)
-                    .add(BEFORE, oldState)
-                    .add(AFTER, createAfter(newState, corr, seq, now))
-                    .add(OPS, ops))
+    return create(() ->
+            createObjectBuilder()
+                .add(CORR, corr)
+                .add(ID, newState.getString(ID).toLowerCase())
+                .add(TYPE, newState.getString(TYPE))
+                .add(SEQ, seq)
+                .add(COMMAND, command.getString(COMMAND))
+                .add(TIMESTAMP, now)
+                .add(BEFORE, oldState)
+                .add(AFTER, createAfter(newState, corr, seq, now))
+                .add(OPS, ops))
         .updateIf(
             b -> command.containsKey(LANGUAGES),
             b -> b.add(LANGUAGES, command.getJsonArray(LANGUAGES)))
@@ -583,11 +580,10 @@ public class Aggregate<T, U> {
   }
 
   private Processor<Message<String, JsonObject>, Message<String, JsonObject>> allowedProcessor() {
-    return map(
-        m ->
-            isAllowed(state(m), command(m), breakingTheGlass)
-                ? m
-                : m.withValue(accessError(command(m))));
+    return map(m ->
+        isAllowed(state(m), command(m), breakingTheGlass)
+            ? m
+            : m.withValue(accessError(command(m))));
   }
 
   /**
@@ -668,10 +664,9 @@ public class Aggregate<T, U> {
 
   private Processor<Message<String, JsonObject>, Message<String, JsonObject>> currentStateProcessor(
       final ClientSession session) {
-    return mapAsyncSequential(
-        m ->
-            getCurrentState(m.value, session)
-                .thenApply(state -> m.withValue(createSource(keepId(m.value, state), state))));
+    return mapAsyncSequential(m ->
+        getCurrentState(m.value, session)
+            .thenApply(state -> m.withValue(createSource(keepId(m.value, state), state))));
   }
 
   private CompletionStage<Boolean> deleteMongoAggregate(
@@ -786,34 +781,30 @@ public class Aggregate<T, U> {
 
   private Processor<Message<String, JsonObject>, Message<String, JsonObject>> reduceProcessor(
       final Reducer reducer) {
-    return mapAsyncSequential(
-        m ->
-            tryToGet(
-                    () ->
-                        reducer
-                            .apply(command(m), state(m))
-                            .thenApply(m::withValue)
-                            .exceptionally(Aggregate::exceptionMessage),
-                    t -> completedFuture(exceptionMessage(t)))
-                .orElse(null));
+    return mapAsyncSequential(m ->
+        tryToGet(
+                () ->
+                    reducer
+                        .apply(command(m), state(m))
+                        .thenApply(m::withValue)
+                        .exceptionally(Aggregate::exceptionMessage),
+                t -> completedFuture(exceptionMessage(t)))
+            .orElse(null));
   }
 
   private Processor<Message<String, JsonObject>, Message<String, JsonObject>> reducer(
       final ClientSession session) {
-    return pipe(map(
-            (Message<String, JsonObject> m) ->
-                m.withValue(trace(m.value, j -> true, () -> "Reducing " + string(m.value)))))
+    return pipe(map((Message<String, JsonObject> m) ->
+        m.withValue(trace(m.value, j -> true, () -> "Reducing " + string(m.value)))))
         .then(reducer != null ? reducerGeneral(session) : reducerSpecific(session))
         .then(
-            map(
-                m ->
-                    m.withValue(
-                        trace(
-                            m.value,
-                            j -> true,
-                            () ->
-                                "Reduction result: "
-                                    + (m.value != null ? string(m.value) : "null")))))
+            map(m ->
+                m.withValue(
+                    trace(
+                        m.value,
+                        j -> true,
+                        () ->
+                            "Reduction result: " + (m.value != null ? string(m.value) : "null")))))
         .then(filter(m -> m.value != null && !m.value.isEmpty()));
   }
 
@@ -873,10 +864,8 @@ public class Aggregate<T, U> {
                 reducerProcessors.entrySet().stream()
                     .map(e -> reducerProcessor(e.getKey(), e.getValue(), session)),
                 reducers.entrySet().stream()
-                    .map(
-                        e ->
-                            reducerProcessor(
-                                e.getKey(), () -> reduceProcessor(e.getValue()), session)))
+                    .map(e ->
+                        reducerProcessor(e.getKey(), () -> reduceProcessor(e.getValue()), session)))
             .toList();
     final Processor<Message<String, JsonObject>, Message<String, JsonObject>> all = passThrough();
 
@@ -897,11 +886,10 @@ public class Aggregate<T, U> {
     // would probably have no effect. The consequence is that the event message is logically lost.
     // By saving last, the event may be emitted twice, but that preserves the at least once
     // semantics.
-    return commit(
-        list ->
-            !hasError(list.getFirst().value) // Everything is serialised.
-                ? save(list.getFirst().value, session).thenApply(json -> true)
-                : completedFuture(true));
+    return commit(list ->
+        hasError(list.getFirst().value) // Everything is serialised.
+            ? completedFuture(true)
+            : save(list.getFirst().value, session).thenApply(json -> true));
   }
 
   private CompletionStage<JsonObject> saveReduction(
@@ -963,16 +951,14 @@ public class Aggregate<T, U> {
       final JsonObject reduction, final ClientSession session) {
     return beforeWithoutTechnical(reduction)
         .filter(before -> !before.isEmpty())
-        .map(
-            before ->
-                trace(
-                    before,
-                    b -> true,
-                    () -> "Updating aggregate " + string(reduction.getJsonObject(AFTER))))
-        .map(
-            before ->
-                updateAggregate(
-                    aggregateCollection, reduction.getJsonObject(BEFORE), reduction, session));
+        .map(before ->
+            trace(
+                before,
+                b -> true,
+                () -> "Updating aggregate " + string(reduction.getJsonObject(AFTER))))
+        .map(before ->
+            updateAggregate(
+                aggregateCollection, reduction.getJsonObject(BEFORE), reduction, session));
   }
 
   /**
